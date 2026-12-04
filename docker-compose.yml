@@ -1,4 +1,4 @@
-# Instalación por separado. Dentro de REPEAT-ONE se usa el docker-compose.yml de REPEAT-ONE.
+# Instalación por separado. Dentro de tumtumpa se usa el docker-compose.yml de tumtumpa.
 services:
   bandcamp:
     build: .
@@ -16,19 +16,19 @@ services:
       - "${PUERTO:-8765}:8765"
     labels:
       ofelia.enabled: "true"
-      repeat-one.ofelia: "bancamp_imap"
+      tumtumpa.ofelia: "bancamp_imap"
       ofelia.job-exec.bandcamp-update.schedule: "0 45 5 * * *"
       ofelia.job-exec.bandcamp-update.command: "nice -n 19 ionice -c 3 bash update.sh"
       ofelia.job-exec.bandcamp-publish.schedule: "0 55 5 * * *"
       ofelia.job-exec.bandcamp-publish.command: "nice -n 19 ionice -c 3 bash publish_docs.sh"
 
   # Ofelia lanza los trabajos programados de las etiquetas ofelia.job-exec.* de arriba
-  # (los mismos horarios que en REPEAT-ONE). Solo ve los contenedores de este repo.
+  # (los mismos horarios que en tumtumpa). Solo ve los contenedores de este repo.
   # Si no quieres actualizaciones automáticas: docker compose stop ofelia
   ofelia:
     image: mcuadros/ofelia:latest
     restart: unless-stopped
-    command: daemon --docker --docker-filter=label=repeat-one.ofelia=bancamp_imap
+    command: daemon --docker --docker-filter=label=tumtumpa.ofelia=bancamp_imap
     environment:
       - TZ=${TZ:-Europe/Madrid}
     volumes:
