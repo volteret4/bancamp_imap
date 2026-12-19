@@ -10,7 +10,7 @@ import re
 import email
 import json
 from pathlib import Path
-from html import escape
+from html import escape, unescape
 from collections import defaultdict
 from urllib.parse import urlparse, parse_qs
 import argparse
@@ -89,7 +89,54 @@ class IMAPSessionManager:
             self.mail = None
 
 
+def _embed_desde_data_tralbum(html_content):
+    """Saca el embed del atributo data-tralbum (JSON con entidades HTML)."""
+    m = re.search(r'data-tralbum="([^"]+)"', html_content)
+    if not m:
+        return None
+    try:
+        datos = json.loads(unescape(m.group(1)))
+    except ValueError as e:
+        print(f"       ℹ️  data-tralbum ilegible: {e}")
+        return None
+    tipo = datos.get('item_type') or (datos.get('current') or {}).get('type')
+    item_id = datos.get('id') or (datos.get('current') or {}).get('id')
+    if tipo not in ('album', 'track') or not item_id:
+        return None
+    print(f"       ✓ {tipo}_id encontrado en data-tralbum: {item_id}")
+    embed_url = f'https://bandcamp.com/EmbeddedPlayer/{tipo}={item_id}/size=large/bgcol=333333/linkcol=9a64ff/tracklist=false/artwork=small/transparent=true/'
+    return f'<iframe style="border: 0; width: 400px; height: 120px;" src="{embed_url}" seamless></iframe>'
+
+
+IMAP_INTENTOS = int(os.environ.get('IMAP_INTENTOS', '3'))
+IMAP_ESPERA = int(os.environ.get('IMAP_ESPERA', '60'))
+
+
 def connect_imap(config):
+    """
+    Conecta y hace login, con reintentos ante cortes de red: disroot a veces
+    cierra la conexión en pleno LOGIN («socket error: EOF»). Un fallo de
+    credenciales (IMAP4.error que no es abort) no se reintenta.
+    """
+    for intento in range(1, IMAP_INTENTOS + 1):
+        try:
+            return _connect_imap_una_vez(config)
+        except imaplib.IMAP4.abort as e:
+            motivo = e
+        except imaplib.IMAP4.error:
+            raise
+        except OSError as e:
+            motivo = e
+        if intento == IMAP_INTENTOS:
+            print(f"❌ Error de conexión IMAP tras {IMAP_INTENTOS} intentos: {motivo}")
+            raise motivo
+        # Sin el texto de la excepción: suele llevar «socket error» y
+        # ofelia-avisos avisaría aunque el reintento funcione.
+        print(f"🔄 Conexión IMAP cortada; reintento {intento + 1}/{IMAP_INTENTOS} en {IMAP_ESPERA}s...")
+        time.sleep(IMAP_ESPERA)
+
+
+def _connect_imap_una_vez(config):
     """
     Conecta al servidor IMAP y hace login.
 
@@ -113,11 +160,13 @@ def connect_imap(config):
         print("✓ Conexión establecida\n")
         return mail
 
+    except imaplib.IMAP4.abort:
+        # Corte de conexión, no credenciales: connect_imap() decide si reintenta.
+        raise
     except imaplib.IMAP4.error as e:
         print(f"❌ Error de autenticación: {e}")
         raise
-    except Exception as e:
-        print(f"❌ Error de conexión: {e}")
+    except OSError:
         raise
 
 
@@ -429,6 +478,18 @@ def fetch_bandcamp_embed_from_html(html_content):
     try:
         print(f"       📄 Analizando HTML ({len(html_content)} caracteres)")
 
+        # MÉTODO 0: atributo data-tralbum (formato actual de Bandcamp).
+        # Las páginas ya no traen «var TralbumData = {...}»: los datos van en
+        # un JSON escapado como entidades HTML (&quot;) dentro de un atributo.
+        embed = _embed_desde_data_tralbum(html_content)
+        if embed:
+            return embed
+
+        # Los métodos de abajo buscan "album_id": N; en el HTML actual las
+        # comillas vienen como &quot;, así que se busca sobre el texto ya
+        # desescapado.
+        html_content = unescape(html_content)
+
         # MÉTODO 1: Buscar en el bloque TralbumData (más común)
         tralbum_data_match = re.search(
             r'var\s+TralbumData\s*=\s*(\{.+?\});',
@@ -541,12 +602,14 @@ def fetch_bandcamp_embed_from_html(html_content):
         if 'bandcamp' not in html_content.lower():
             print(f"       ⚠️  La página no parece ser de Bandcamp")
 
-        # Buscar mensajes de error comunes
-        if 'not found' in html_content.lower() or '404' in html_content:
-            print(f"       ⚠️  La página muestra error 404 - el álbum no existe")
-
-        if 'private' in html_content.lower() or 'unavailable' in html_content.lower():
-            print(f"       ⚠️  El álbum podría ser privado o no disponible")
+        # Pista de por qué no hay embed, solo si el título de la página lo
+        # dice: antes se buscaba «404»/«not found» en todo el HTML (~300 KB),
+        # que casi siempre aparece en algún sitio, y avisaba de un 404 falso
+        # en álbumes que sí existen.
+        titulo = re.search(r'<title>(.*?)</title>', html_content, re.IGNORECASE | re.DOTALL)
+        titulo = titulo.group(1).strip().lower() if titulo else ''
+        if 'not found' in titulo or '404' in titulo:
+            print(f"       ℹ️  La página parece de «no encontrado»: {titulo[:80]}")
 
         return None
 
@@ -577,12 +640,9 @@ def get_bandcamp_embed(url, retry_count=3):
                 html = response.read().decode('utf-8', errors='ignore')
                 print(f"       ✓ Página descargada (código {response.status})")
 
-            embed = fetch_bandcamp_embed_from_html(html)
-
-            if embed:
-                return embed
-            else:
-                print(f"       ⚠️  No se encontró embed en intento {attempt + 1}")
+            # La página se ha descargado: reintentar daría el mismo HTML, así
+            # que no se reintenta (solo se reintenta ante fallos de red/5xx).
+            return fetch_bandcamp_embed_from_html(html)
 
         except urllib.error.HTTPError as e:
             print(f"       ❌ Error HTTP {e.code}: {e.reason}")
