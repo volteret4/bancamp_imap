@@ -8,6 +8,11 @@ if [ -f .env ]; then
     # shellcheck source=.env
     source .env
     set +a
+elif [ -f .encrypted.env ] && command -v sops >/dev/null; then
+    # sin .env en claro: el cifrado con sops
+    set -a
+    eval "$(sops -d .encrypted.env)"
+    set +a
 fi
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }

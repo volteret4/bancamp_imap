@@ -23,6 +23,11 @@ if [ -f .env ]; then
     set -a
     source .env
     set +a
+elif [ -f .encrypted.env ] && command -v sops >/dev/null; then
+    # sin .env en claro: el cifrado con sops
+    set -a
+    eval "$(sops -d .encrypted.env)"
+    set +a
 fi
 
 if [ -z "${GH_PAT:-}" ]; then
