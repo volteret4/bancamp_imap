@@ -7,6 +7,8 @@
 # de docs/ que vamos a crear) coincide EXACTAMENTE con el main real de GitHub.
 # Si hay historial local sin subir (desarrollo normal en el repo origen que
 # aún no se ha pusheado a mano), se aborta en vez de publicarlo de golpe.
+# Si es al revés (en GitHub hay commits que aquí faltan, p. ej. un PR recién
+# mergeado), se avanza main con un fast-forward y se publica encima.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -51,13 +53,32 @@ solo_docs_del_bot() {
     git diff --quiet "$REMOTE_HEAD" HEAD -- . ':(exclude)docs'
 }
 
+# Local simplemente por detrás de GitHub (PR mergeado allí sin hacer pull aquí).
+# --ff-only no crea merges ni pisa cambios locales: si los commits nuevos tocan
+# un archivo modificado aquí, git se niega y no se cambia nada.
+if [ "$REMOTE_HEAD" != "$LOCAL_HEAD" ] &&
+    [ "$(git symbolic-ref --quiet --short HEAD)" = main ] &&
+    git merge-base --is-ancestor HEAD "$REMOTE_HEAD"; then
+    if ! git merge --quiet --ff-only "$REMOTE_HEAD"; then
+        echo "❌ En GitHub hay commits nuevos y no se pueden traer: chocan con"
+        echo "   cambios locales sin commitear (detalle arriba). Resuélvelo a mano"
+        echo "   en el repo del host. No se publica nada en esta ejecución."
+        exit 1
+    fi
+    # Sin los títulos de los commits: ofelia-avisos busca «error» en la salida.
+    echo "main local avanzado a GitHub: ${LOCAL_HEAD:0:7} → ${REMOTE_HEAD:0:7}" \
+         "(si cambia server.py, reinicia el contenedor)."
+    LOCAL_HEAD="$REMOTE_HEAD"
+fi
+
 if [ "$REMOTE_HEAD" != "$LOCAL_HEAD" ] && solo_docs_del_bot; then
     echo "Hay commits de docs/ de ejecuciones anteriores sin subir; se suben ahora."
 elif [ "$REMOTE_HEAD" != "$LOCAL_HEAD" ]; then
-    echo "⚠ El HEAD local no coincide con main en GitHub — hay commits sin"
+    echo "⚠ El HEAD local no coincide con main en GitHub — hay commits locales sin"
     echo "  publicar de antes (desarrollo normal del repo) que no queremos"
     echo "  subir de golpe junto con docs/. Publícalos a mano primero:"
-    echo "  git push origin main   (desde $(pwd))"
+    echo "  git push origin main   (en el repo del host; si han divergido, antes"
+    echo "  git pull --rebase)"
     echo "  No se toca docs/ ni se publica nada en esta ejecución."
     exit 1
 fi
