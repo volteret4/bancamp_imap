@@ -2,6 +2,8 @@
 
 Convierte los correos de Bandcamp de tu buzón en una web con el reproductor de cada disco, organizada por género.
 
+**[Instalación](#instalación-individual)** · **[Uso](#uso)** · [Documentación](https://volteret4.github.io/docs/proyectos/bancamp_imap/)
+
 ## Para qué sirve
 
 Bandcamp avisa por correo de lo nuevo de los artistas y sellos que sigues. Esto los saca del buzón y los deja listos para escuchar en una sola web, sin abrir cada correo.
@@ -39,6 +41,11 @@ docker exec bandcamp bash update.sh
 ## Instalación desde tumtumpa
 
 Este módulo forma parte de [tumtumpa](https://volteret4.github.io/tumtumpa-web/), que permite elegir qué módulos instalar: [ver la instalación](https://github.com/volteret4/tumtumpa-web#instalación). Allí se llama `bandcamp`.
+
+## Uso
+
+- **Versión pública de prueba:** <https://volteret4.github.io/bancamp_imap/>.
+- **En tu servidor:** abre <http://localhost:8765>, elige un género y escucha los discos sin salir de la página. El botón **Actualizar colección** lee los correos nuevos.
 
 ## Documentación detallada
 
